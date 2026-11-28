@@ -1,0 +1,100 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened global primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Validation blueprint synchronized verbatim with firebase-blueprint.json -> GlobalScore
+    function isValidGlobalScore(data) {
+      return data.keys().hasAll([
+          'uid',
+          'name',
+          'score',
+          'energy',
+          'timeSurvived',
+          'difficulty',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'name',
+          'score',
+          'energy',
+          'timeSurvived',
+          'difficulty',
+          'createdAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == request.auth.uid
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 8
+        && data.name.matches('^[A-Z0-9 _\\-]+$')
+        && data.score is int
+        && data.score >= 1
+        && data.score <= 10000000
+        && data.energy is int
+        && data.energy >= 0
+        && data.energy <= 50000
+        && data.timeSurvived is int
+        && data.timeSurvived >= 0
+        && data.timeSurvived <= 86400
+        && data.difficulty is string
+        && data.difficulty.size() <= 16
+        && data.difficulty in ['standard', 'sudden_death']
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    match /global_scores/{scoreId} {
+      // Public non-PII leaderboard reads with rule-enforced query bounds
+      allow get: if isValidId(scoreId)
+        && existing().score is int
+        && existing().score > 0;
+
+      allow list: if existing().score > 0
+        && request.query.limit != null
+        && request.query.limit <= 25;
+
+      // Verified Google users may create immutable score records under their own UID
+      allow create: if isVerifiedUser()
+        && isValidId(scoreId)
+        && isValidGlobalScore(incoming());
+
+      // Scores are immutable once submitted to prevent post-hoc score tampering
+      allow update: if false;
+
+      // Players may delete only their own score entries
+      allow delete: if isVerifiedUser()
+        && isValidId(scoreId)
+        && existing().uid == request.auth.uid;
+    }
+  }
+}

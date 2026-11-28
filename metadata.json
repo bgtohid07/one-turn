@@ -1,0 +1,6 @@
+{
+  "name": "ONE MORE TURN",
+  "description": "A minimal, high-craft arcade survival game where every energy pickup mutates the arena and Reality Shifts transform the rules every 15 seconds.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
